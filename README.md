@@ -10,7 +10,7 @@ Stack: **FastAPI** backend · **React** dashboard · **Postgres + pgvector** · 
 
 - Python **3.11+**
 - Node.js **18+** and npm
-- Docker Desktop (for Postgres)
+- Docker Desktop (for Postgres **and Keycloak**)
 - An **OpenAI API key**
 
 ---
@@ -31,9 +31,16 @@ Edit `.env` and set:
 OPENAI_API_KEY=sk-...
 # Optional — default matches docker-compose:
 # DATABASE_URL=postgresql+psycopg://aurelia:local@localhost:5432/aurelia
+KEYCLOAK_ISSUER=http://localhost:8080/realms/aurelia
+OIDC_CLIENT_ID=aurelia-web
+OIDC_CLIENT_SECRET=dev-aurelia-web-secret
+SESSION_SECRET=change-me-to-a-long-random-string
+APP_BASE_URL=http://localhost:5173
 ```
 
-### 2. Postgres
+`OIDC_CLIENT_SECRET` matches the local Keycloak realm import. It is a demo value, not a production secret.
+
+### 2. Postgres and Keycloak
 
 ```bash
 docker compose up -d
@@ -104,8 +111,10 @@ Use **three terminals** (with the venv activated for Python).
 
 ```bash
 source .venv/bin/activate
-uvicorn aurelia.api:app --reload --port 8001
+uvicorn aurelia.api:app --reload --host 127.0.0.1 --port 8001
 ```
+
+Bind to **127.0.0.1 only** so the API is not reachable on the LAN. The Vite app on `:5173` proxies `/api/*` to this process.
 
 | Method | Path | Purpose |
 |--------|------|---------|
@@ -143,6 +152,42 @@ docker compose start
 # Tear down volume (wipes DB; re-run ./reset.sh + ingest after):
 # docker compose down -v
 ```
+
+---
+
+## Authentication & authorization
+
+The UI never stores tokens (`localStorage` / `sessionStorage` are unused). Login is **OIDC Authorization Code + PKCE** with a **backend-for-frontend** session.
+
+### Login flow
+
+1. The dashboard calls `GET /api/auth/me`. With no session the frontend sends the browser to `GET /api/auth/login`.
+2. FastAPI (Authlib) generates a PKCE `code_verifier`, stores it in a short-lived server session, and redirects to Keycloak with `code_challenge` (S256), `state`, and `redirect_uri=http://localhost:5173/api/auth/callback`.
+3. The user signs in at Keycloak (`http://localhost:8080`).
+4. Keycloak redirects back to the SPA origin with an authorization `code` (and `state`).
+5. Vite proxies `/api/auth/callback` to FastAPI.
+6. FastAPI checks `state`, then **exchanges the code on the back channel** with Keycloak’s token endpoint, sending the PKCE `code_verifier` and the client secret.
+7. Keycloak returns access, refresh, and ID tokens. FastAPI verifies the ID token / access token (issuer, audience `aurelia-web`, RS256, expiry).
+8. Tokens stay **on the server** (in-memory session keyed by a random id).
+9. The browser receives only an **HttpOnly, SameSite=Lax** `aurelia_session` cookie (`Secure` when `APP_BASE_URL` is https), path `/`.
+10. Subsequent `/api/ask` and `/dashboard/*` calls send that cookie. FastAPI loads the session, refreshes the access token if it has expired, and rejects CSRF cookie POSTs whose `Origin` is not `APP_BASE_URL`.
+11. `POST /api/auth/logout` clears the session and redirects to Keycloak’s end-session endpoint (`post_logout_redirect_uri=http://localhost:5173/`).
+
+Callers may instead send `Authorization: Bearer <access token>` (JWKS verification locally). Bearer requests are not CSRF-checked.
+
+`GET /health` is public and does not include user fields. `/ask` and `/dashboard/*` require the `viewer` role. `/reload` requires `admin`.
+
+### Test users (local Keycloak)
+
+Password equals username.
+
+| Username | Roles | Departments |
+|----------|--------|-------------|
+| `regional.head` | viewer, admin | all six |
+| `bags.buyer` | viewer | Bags |
+| `eyewear.buyer` | viewer | Eyewear |
+
+Keycloak admin console: http://localhost:8080 (`admin` / `admin`). Realm: `aurelia`. After changing `keycloak/realm-aurelia.json`, recreate the container (`docker compose up -d --force-recreate keycloak`).
 
 ---
 

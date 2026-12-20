@@ -6,6 +6,7 @@ import { KpiRow } from "./components/KpiRow";
 import { PerformanceTable } from "./components/PerformanceTable";
 import { TopBar } from "./components/TopBar";
 import { TrendChart } from "./components/TrendChart";
+import { getMe, login, type Me } from "./lib/auth";
 import {
   fetchCatalog,
   fetchSnapshot,
@@ -15,6 +16,7 @@ import {
 } from "./lib/dashboard";
 
 export default function App() {
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [filters, setFilters] = useState<DashboardFilters | null>(null);
   const [snap, setSnap] = useState<Snapshot | null>(null);
@@ -22,6 +24,30 @@ export default function App() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const user = await getMe();
+        if (cancelled) return;
+        if (!user) {
+          login();
+          return;
+        }
+        setMe(user);
+      } catch (e) {
+        if (!cancelled) {
+          setError(e instanceof Error ? e.message : String(e));
+          setMe(null);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!me) return;
     let cancelled = false;
     (async () => {
       try {
@@ -45,7 +71,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [me]);
 
   useEffect(() => {
     if (!filters) return;
@@ -70,6 +96,16 @@ export default function App() {
     };
   }, [filters]);
 
+  if (me === undefined || me === null) {
+    return (
+      <div className="wrap" style={{ padding: 24 }}>
+        <p className="mut">
+          {error ? `Could not load session (${error})` : "Checking sign-in…"}
+        </p>
+      </div>
+    );
+  }
+
   if (!catalog || !filters) {
     return (
       <div className="wrap" style={{ padding: 24 }}>
@@ -87,6 +123,7 @@ export default function App() {
       <TopBar
         catalog={catalog}
         filters={filters}
+        user={me}
         onChange={setFilters}
         onReset={() =>
           setFilters({

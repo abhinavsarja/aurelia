@@ -1,3 +1,5 @@
+import type { Me } from "../lib/auth";
+import { logout } from "../lib/auth";
 import type { Catalog, DashboardFilters } from "../lib/dashboard";
 
 interface Props {
@@ -5,9 +7,10 @@ interface Props {
   filters: DashboardFilters;
   onChange: (next: DashboardFilters) => void;
   onReset: () => void;
+  user?: Me | null;
 }
 
-export function TopBar({ catalog, filters, onChange, onReset }: Props) {
+export function TopBar({ catalog, filters, onChange, onReset, user }: Props) {
   const dept = catalog.departments.find((d) => d.name === filters.department);
   const models = dept?.models ?? [];
   const model = models.find((m) => m.name === filters.model);
@@ -116,6 +119,16 @@ export function TopBar({ catalog, filters, onChange, onReset }: Props) {
         <button type="button" className="rst" onClick={onReset}>
           Reset
         </button>
+        {user && (
+          <div className="userbox">
+            <span className="user-name" title={user.email ?? user.sub}>
+              {user.name}
+            </span>
+            <button type="button" className="rst" onClick={logout}>
+              Logout
+            </button>
+          </div>
+        )}
       </div>
     </header>
   );
