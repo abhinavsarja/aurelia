@@ -22,6 +22,7 @@ from dotenv import load_dotenv
 load_dotenv(ROOT / ".env")
 
 from aurelia import db
+from aurelia.access import regional_head_user
 from aurelia.agent import Agent
 from aurelia.analysis.dictionary import build_context
 from aurelia.tools import TOOLS
@@ -82,7 +83,7 @@ def main():
     for i, q in enumerate(qs, 1):
         print(f"…  [{i}/{len(qs)}] {q['id']}  {q['q'][:52]}", flush=True)
         try:
-            r = agent.ask(q["q"])
+            r = agent.ask(q["q"], user=regional_head_user())
         except Exception as e:
             print(f"FAIL  {q['id']}  {q['q'][:52]:54s} tool={'ERROR':16s} {type(e).__name__}",
                   flush=True)

@@ -177,6 +177,8 @@ Callers may instead send `Authorization: Bearer <access token>` (JWKS verificati
 
 `GET /health` is public and does not include user fields. `/ask` and `/dashboard/*` require the `viewer` role. `/reload` requires `admin`.
 
+Department access is enforced **in the backend only**. The dashboard catalogue and snapshot omit other departments (403 if one is requested). The agent checks tool arguments before execution and post-filters rows; RAG drops Buying Committee minutes for non-admins and category reviews outside the user's department. The frontend hiding of departments is cosmetic.
+
 ### Test users (local Keycloak)
 
 Password equals username.
@@ -193,12 +195,14 @@ Keycloak admin console: http://localhost:8080 (`admin` / `admin`). Realm: `aurel
 
 ## Optional: Chainlit UI
 
+**Warning:** `chainlit_app.py` calls `Agent.ask` directly and **bypasses FastAPI authentication and authorization**. Do not run it on a shared host. It refuses to start unless `AURELIA_LOCAL_DEV=1`.
+
 ```bash
 source .venv/bin/activate
-chainlit run chainlit_app.py -w
+AURELIA_LOCAL_DEV=1 chainlit run chainlit_app.py -w
 ```
 
-Intro copy: `documentation/chainlit.md`. Prefer leaving `DATABASE_URL` unset for Chainlit’s own persistence, or install `asyncpg` via `pip install -e ".[dev]"`.
+When it does start it runs as `regional.head` (all departments). Intro copy: `documentation/chainlit.md`. Prefer leaving `DATABASE_URL` unset for Chainlit’s own persistence, or install `asyncpg` via `pip install -e ".[dev]"`.
 
 ---
 

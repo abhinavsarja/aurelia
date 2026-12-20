@@ -197,7 +197,7 @@ def test_cookie_post_matching_origin_not_csrf(client, monkeypatch):
     }
     monkeypatch.setattr(
         "aurelia.api._agent",
-        type("A", (), {"ask": staticmethod(lambda q: {"question": q, "answer": "ok"})})(),
+        type("A", (), {"ask": staticmethod(lambda q, user=None: {"question": q, "answer": "ok"})})(),
     )
     client.cookies.set(auth.COOKIE_NAME, sid)
     r = client.post(

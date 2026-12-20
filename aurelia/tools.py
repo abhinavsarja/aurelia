@@ -50,7 +50,8 @@ def _resolve_sku(value: str) -> str | None:
 
 
 def _scope(department=None, model=None, sku=None):
-    p = _D()["products"]
+    from aurelia.access import get_current_user, restrict_frame
+    p = restrict_frame(_D()["products"], get_current_user())
     if sku:
         sku = _resolve_sku(sku) or sku
         return p[p.sku == sku].sku.tolist(), sku
@@ -133,7 +134,8 @@ def rank_products(month: str, level: str = "sku", metric: str = "vs_target",
     direction: worst | best
     Use for "which products are behind", "top 10 by revenue".
     """
-    p, tg = _D()["products"], _D()["targets"]
+    from aurelia.access import get_current_user, restrict_frame
+    p, tg = restrict_frame(_D()["products"], get_current_user()), _D()["targets"]
     weeks, _ = _period(month=month)
     pool = p[p.department == department] if department else p
     key = dict(sku="sku", model="model", department="department")[level]
@@ -409,7 +411,9 @@ def find_exceptions(month: str, department: str = None, limit: int = 10) -> dict
     simply matches their department - those are category questions, not product
     problems, and are reported separately.
     """
-    prod, sales_wk, st, ret = _D()["products"], _D()["sales_wk"], _D()["stock"], _D()["returns"]
+    from aurelia.access import get_current_user, restrict_frame
+    prod = restrict_frame(_D()["products"], get_current_user())
+    sales_wk, st, ret = _D()["sales_wk"], _D()["stock"], _D()["returns"]
     weeks, _ = _period(month=month)
     if not weeks:
         return dict(error=f"no data for {month}")

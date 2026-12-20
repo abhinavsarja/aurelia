@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from aurelia import db
+from aurelia.access import document_acl
 from aurelia.rag.config import EMBED_DIMS, EMBED_MODEL
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -150,14 +151,21 @@ def _vec(v: list[float]) -> str:
 
 
 # ---------------------------------------------------------------- store
+def _ensure_acl_columns(conn) -> None:
+    conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS allowed_roles JSONB"))
+    conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS allowed_departments JSONB"))
+
+
 def _upsert(conn, doc: dict, chunks: list[dict], vectors: list[list[float]]):
     conn.execute(text("DELETE FROM documents WHERE doc_id = :d"), {"d": doc["doc_id"]})
     conn.execute(text("""
         INSERT INTO documents (doc_id, source_type, doc_type, title, doc_date,
                                period_start, period_end, entities, source_path,
+                               allowed_roles, allowed_departments,
                                content_hash, file_mtime, file_size)
         VALUES (:doc_id, :source_type, :doc_type, :title, :doc_date,
                 :period_start, :period_end, CAST(:entities AS jsonb), :source_path,
+                CAST(:allowed_roles AS jsonb), CAST(:allowed_departments AS jsonb),
                 :content_hash, :file_mtime, :file_size)"""), doc)
 
     for i, (c, v) in enumerate(zip(chunks, vectors)):
@@ -190,6 +198,7 @@ def run(force: bool = False) -> dict:
     now = dt.datetime.now().timestamp()
 
     with eng.begin() as conn:
+        _ensure_acl_columns(conn)
         for f in files:
             stats["scanned"] += 1
             st = f.stat()
@@ -202,7 +211,14 @@ def run(force: bool = False) -> dict:
             body = f.read_text()
             digest = hashlib.sha256(body.encode()).hexdigest()
 
+            roles, depts = document_acl(str(f), f.stem)
             if not force and _unchanged(conn, f, digest):
+                conn.execute(text("""
+                    UPDATE documents
+                    SET allowed_roles = CAST(:r AS jsonb),
+                        allowed_departments = CAST(:d AS jsonb)
+                    WHERE source_path = :p
+                """), {"r": json.dumps(roles), "d": json.dumps(depts), "p": str(f)})
                 stats["skipped"] += 1
                 continue
 
@@ -224,7 +240,10 @@ def run(force: bool = False) -> dict:
                     source_type="internal", doc_type=meta.doc_type, title=meta.title,
                     doc_date=meta.doc_date, period_start=meta.period_start,
                     period_end=meta.period_end, entities=json.dumps(ents),
-                    source_path=str(f), content_hash=digest,
+                    source_path=str(f),
+                    allowed_roles=json.dumps(roles),
+                    allowed_departments=json.dumps(depts),
+                    content_hash=digest,
                     file_mtime=dt.datetime.fromtimestamp(st.st_mtime),
                     file_size=st.st_size), chunks, vectors)
 
@@ -253,11 +272,14 @@ def run(force: bool = False) -> dict:
                                 categories=n["entities"].get("categories", []),
                                 market=n["entities"].get("market", []),
                                 skus=[], models=[], departments=[])
+                    n_roles, n_depts = document_acl(n.get("url") or "", n["title"])
                     _upsert(conn, dict(
                         doc_id=did, source_type="external", doc_type="news",
                         title=n["title"], doc_date=n["date"],
                         period_start=None, period_end=None,
                         entities=json.dumps(ents), source_path=n["url"],
+                        allowed_roles=json.dumps(n_roles),
+                        allowed_departments=json.dumps(n_depts),
                         content_hash=digest, file_mtime=None, file_size=len(blob)),
                         [dict(chunk_id=did + "-0", text=blob, entities=ents)], [v])
                     stats["ingested"] += 1

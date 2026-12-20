@@ -78,7 +78,7 @@ def ask(body: Ask, user: auth.User = Depends(auth.viewer_user)):
     if not body.question.strip():
         raise HTTPException(400, "empty question")
     log.info("ask sub=%s departments=%s q=%r", user.sub, user.departments, body.question[:120])
-    return jsonable(_agent.ask(body.question))
+    return jsonable(_agent.ask(body.question, user=user))
 
 
 @app.post("/reload")
@@ -92,7 +92,7 @@ def reload(user: auth.User = Depends(auth.admin_user)):
 
 @app.get("/dashboard/catalog")
 def dashboard_catalog(user: auth.User = Depends(auth.viewer_user)):
-    return dashboard.catalog()
+    return dashboard.catalog(user=user)
 
 
 @app.get("/dashboard/snapshot")
@@ -110,4 +110,5 @@ def dashboard_snapshot(
         model=model or None,
         sku=sku or None,
         channel=channel,
+        user=user,
     )

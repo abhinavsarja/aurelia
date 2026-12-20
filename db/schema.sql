@@ -105,6 +105,8 @@ CREATE TABLE documents (
     period_end   TEXT,
     entities     JSONB,                       -- skus, models, departments, brands
     source_path  TEXT,
+    allowed_roles JSONB,                      -- e.g. ["admin"] or ["viewer","admin"]
+    allowed_departments JSONB,                -- empty / null = all departments
     content_hash TEXT NOT NULL,
     file_mtime   TIMESTAMPTZ,
     file_size    BIGINT,
