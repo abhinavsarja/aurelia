@@ -1,7 +1,5 @@
 import type { AssistantPayload } from "../types";
-
-/** Proxied by Vite to FastAPI (see vite.config.ts → :8001). */
-const API_BASE = import.meta.env.VITE_API_BASE ?? "/api";
+import { apiFetch } from "./http";
 
 export interface AskResponse {
   question: string;
@@ -12,7 +10,7 @@ export interface AskResponse {
 }
 
 export async function askQuestion(question: string): Promise<AssistantPayload> {
-  const res = await fetch(`${API_BASE}/ask`, {
+  const res = await apiFetch("/ask", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question }),

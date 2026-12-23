@@ -166,6 +166,25 @@ body {
   color: var(--accent);
 }
 
+.userbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 8px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+  align-self: flex-end;
+}
+
+.user-name {
+  font-size: 11px;
+  color: var(--ink);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .wrap {
   height: calc(100vh - 46px);
   display: grid;

@@ -1,3 +1,5 @@
+import type { Me } from "../lib/auth";
+import { logout } from "../lib/auth";
 import type { Catalog, DashboardFilters } from "../lib/dashboard";
 
 interface Props {
@@ -5,10 +7,15 @@ interface Props {
   filters: DashboardFilters;
   onChange: (next: DashboardFilters) => void;
   onReset: () => void;
+  user?: Me | null;
 }
 
-export function TopBar({ catalog, filters, onChange, onReset }: Props) {
-  const dept = catalog.departments.find((d) => d.name === filters.department);
+export function TopBar({ catalog, filters, onChange, onReset, user }: Props) {
+  const visibleDepts =
+    user && user.departments.length > 0
+      ? catalog.departments.filter((d) => user.departments.includes(d.name))
+      : catalog.departments;
+  const dept = visibleDepts.find((d) => d.name === filters.department);
   const models = dept?.models ?? [];
   const model = models.find((m) => m.name === filters.model);
   const skus = model?.skus ?? [];
@@ -53,7 +60,7 @@ export function TopBar({ catalog, filters, onChange, onReset }: Props) {
             }
           >
             <option value="all">All departments</option>
-            {catalog.departments.map((d) => (
+            {visibleDepts.map((d) => (
               <option key={d.name} value={d.name}>
                 {d.name}
               </option>
@@ -116,6 +123,16 @@ export function TopBar({ catalog, filters, onChange, onReset }: Props) {
         <button type="button" className="rst" onClick={onReset}>
           Reset
         </button>
+        {user && (
+          <div className="userbox">
+            <span className="user-name" title={user.email ?? user.sub}>
+              {user.name}
+            </span>
+            <button type="button" className="rst" onClick={logout}>
+              Logout
+            </button>
+          </div>
+        )}
       </div>
     </header>
   );

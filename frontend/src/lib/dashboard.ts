@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_BASE ?? "/api";
+import { apiFetch } from "./http";
 
 export interface CatalogSku {
   sku: string;
@@ -108,13 +108,13 @@ function qs(filters: DashboardFilters): string {
 }
 
 export async function fetchCatalog(): Promise<Catalog> {
-  const res = await fetch(`${API_BASE}/dashboard/catalog`);
+  const res = await apiFetch("/dashboard/catalog");
   if (!res.ok) throw new Error(`catalog ${res.status}: ${await res.text()}`);
   return res.json();
 }
 
 export async function fetchSnapshot(filters: DashboardFilters): Promise<Snapshot> {
-  const res = await fetch(`${API_BASE}/dashboard/snapshot?${qs(filters)}`);
+  const res = await apiFetch(`/dashboard/snapshot?${qs(filters)}`);
   if (!res.ok) throw new Error(`snapshot ${res.status}: ${await res.text()}`);
   return res.json();
 }

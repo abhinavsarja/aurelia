@@ -20,12 +20,24 @@ from __future__ import annotations
 import json, time, inspect, logging
 from pathlib import Path
 from typing import Any, get_args, get_origin, get_type_hints
+import braintrust
 from dotenv import load_dotenv
 from openai import OpenAI
 
+from aurelia.access import (
+    NOT_PERMITTED,
+    check_tool_args,
+    post_filter_result,
+    reset_current_user,
+    set_current_user,
+)
+from aurelia.auth import User
 from aurelia.jsonutil import jsonable
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+
+braintrust.init_logger(project="My Project")
+braintrust.auto_instrument()
 
 log = logging.getLogger(__name__)
 _client: OpenAI | None = None
@@ -56,6 +68,8 @@ def _text(msg) -> str:
     return (getattr(msg, "content", None) or "").strip()
 
 
+
+# Fix for syncing the datatype match the tool signature
 def _coerce(fn, args: dict) -> dict:
     """
     Make the arguments match the signature before the function sees them.
@@ -236,10 +250,17 @@ class Agent:
             else:
                 fn = self.registry[name]
                 args = _coerce(fn, args)               # "10" -> 10 before it hurts
-                try:
-                    out = jsonable(fn(**args))
-                except Exception as e:                 # a bad argument fails loudly
-                    out = {"error": f"{type(e).__name__}: {e}"}
+                denied = check_tool_args(getattr(self, "_user", None), name, args)
+                if denied:
+                    out = {"error": NOT_PERMITTED, "reason": denied}
+                    log.info("blocked tool %s for sub=%s: %s", name,
+                             getattr(getattr(self, "_user", None), "sub", None), denied)
+                else:
+                    try:
+                        out = jsonable(fn(**args))
+                        out = post_filter_result(getattr(self, "_user", None), out)
+                    except Exception as e:             # a bad argument fails loudly
+                        out = {"error": f"{type(e).__name__}: {e}"}
 
             if not repeat:
                 seen.add(sig)
@@ -254,8 +275,34 @@ class Agent:
 
         return progressed
 
-    def ask(self, question: str) -> dict:
+    def ask(self, question: str, user: User | None = None) -> dict:
         t0 = time.time()
+        self._user = user
+        token = set_current_user(user)
+        span = None
+        try:
+            try:
+                span = braintrust.start_span(name="ask")
+                span.log(
+                    input=question,
+                    metadata={
+                        "user_sub": getattr(user, "sub", None),
+                        "departments": list(getattr(user, "departments", None) or []),
+                    },
+                )
+            except Exception:
+                span = None
+            return self._ask_inner(question, t0)
+        finally:
+            if span is not None:
+                try:
+                    span.end()
+                except Exception:
+                    pass
+            reset_current_user(token)
+            self._user = None
+
+    def _ask_inner(self, question: str, t0: float) -> dict:
         msgs = [{"role": "system", "content": SYSTEM + "\n\n" + self.dictionary},
                 {"role": "user", "content": question}]
 

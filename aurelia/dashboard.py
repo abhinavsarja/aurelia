@@ -11,6 +11,12 @@ import datetime as dt
 from fastapi import HTTPException
 
 from aurelia import db
+from aurelia.access import (
+    allowed_departments,
+    check_scope,
+    has_all_departments,
+    restrict_frame,
+)
 from aurelia.analysis.decompose import weeks_in_month
 from aurelia.jsonutil import jsonable
 
@@ -88,9 +94,9 @@ def _plan_units(skus: list[str], week: str, all_weeks: set[str]) -> float:
     return float(t.target_units.sum()) * share
 
 
-def catalog() -> dict:
+def catalog(user=None) -> dict:
     d = _d()
-    prod = d["products"]
+    prod = restrict_frame(d["products"], user)
     sold = set(d["sales"].sku.unique())
     prod = prod[prod.sku.isin(sold)].sort_values(["department", "model", "sku"])
 
@@ -119,17 +125,11 @@ def snapshot(
     model: str | None = None,
     sku: str | None = None,
     channel: str = "all",
+    user=None,
 ) -> dict:
     d = _d()
     all_weeks = _all_weeks()
     week_set = set(all_weeks)
-
-    if not week:
-        week = db.latest_week()
-    if week not in week_set:
-        raise HTTPException(400, f"unknown week: {week}")
-    if channel not in ("all", "store", "ecom"):
-        raise HTTPException(400, f"unknown channel: {channel}")
 
     department = department or None
     model = model or None
@@ -141,7 +141,28 @@ def snapshot(
     if sku == "all":
         sku = None
 
-    skus, scope_label = _resolve_skus(department, model, sku)
+    denied = check_scope(user, department=department, model=model, sku=sku)
+    if denied:
+        raise HTTPException(403, denied)
+
+    if not week:
+        week = db.latest_week()
+    if week not in week_set:
+        raise HTTPException(400, f"unknown week: {week}")
+    if channel not in ("all", "store", "ecom"):
+        raise HTTPException(400, f"unknown channel: {channel}")
+
+    products = restrict_frame(d["products"], user)
+    if department is None and model is None and sku is None and not has_all_departments(user):
+        skus, scope_label = products.sku.tolist(), "All departments"
+    else:
+        skus, scope_label = _resolve_skus(department, model, sku)
+        allowed = allowed_departments(user)
+        if allowed is not None:
+            allowed_skus = set(products.sku)
+            skus = [s for s in skus if s in allowed_skus]
+            if (department or model or sku) and not skus:
+                raise HTTPException(403, "outside your departmental access")
     if department and model:
         p = d["products"]
         ok = p[(p.department == department) & (p.model == model)]
@@ -198,9 +219,9 @@ def snapshot(
         "highlight_index": len(trend_weeks) - 1,
     }
 
-    # ---- Department variance (always all depts, selected week) ----
+    # ---- Department variance (user's departments, selected week) ----
     dept_labels, dept_values, dept_rows = [], [], []
-    for dept, dg in d["products"].groupby("department", sort=True):
+    for dept, dg in products.groupby("department", sort=True):
         dskus = dg.sku.tolist()
         a = float(_sales_slice(dskus, [week], chan).revenue.sum())
         week_target = _plan_revenue(dskus, week, week_set)
@@ -230,21 +251,21 @@ def snapshot(
     if department is None:
         level = "dept"
         groups = [
-            (name, d["products"][d["products"].department == name].sku.tolist(),
-             f"{d['products'][d['products'].department == name].model.nunique()} styles")
-            for name in sorted(d["products"].department.unique())
+            (name, products[products.department == name].sku.tolist(),
+             f"{products[products.department == name].model.nunique()} styles")
+            for name in sorted(products.department.unique())
         ]
     elif model is None:
         level = "model"
-        sub = d["products"][d["products"].department == department]
+        sub = products[products.department == department]
         groups = [
             (name, g.sku.tolist(), f"{len(g)} SKUs")
             for name, g in sub.groupby("model", sort=True)
         ]
     else:
         level = "sku"
-        sub = d["products"][
-            (d["products"].department == department) & (d["products"].model == model)]
+        sub = products[
+            (products.department == department) & (products.model == model)]
         groups = [
             (r.sku, [r.sku], str(r.colour or ""))
             for r in sub.itertuples()

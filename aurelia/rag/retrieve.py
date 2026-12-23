@@ -24,6 +24,7 @@ from openai import OpenAI
 from sqlalchemy import text
 
 from aurelia import db
+from aurelia.access import document_visible, get_current_user
 from aurelia.rag.config import EMBED_DIMS, EMBED_MODEL
 
 load_dotenv()
@@ -104,24 +105,43 @@ def search(query: str, weeks: list[str] = None, skus: list[str] = None,
         params["dt"] = doc_types
 
     params["q"] = _vec(_embed_query(query))
-    params["lim"] = limit
+    user = get_current_user()
+    params["lim"] = limit * 5 if user else limit
 
     sql = f"""
         SELECT c.chunk_id, c.content, c.doc_type, c.doc_date,
                d.title, d.source_path, c.position,
+               d.allowed_roles, d.allowed_departments,
                c.embedding <=> CAST(:q AS vector) AS distance
         FROM doc_chunks c JOIN documents d USING (doc_id)
         WHERE {' AND '.join(where)}
         ORDER BY distance
         LIMIT :lim
     """
+    with db.engine().begin() as conn:
+        conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS allowed_roles JSONB"))
+        conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS allowed_departments JSONB"))
     with db.engine().connect() as conn:
         rows = conn.execute(text(sql), params).mappings().all()
 
-    return [dict(chunk_id=r["chunk_id"], text=r["content"], doc_type=r["doc_type"],
-                 doc_date=str(r["doc_date"]) if r["doc_date"] else None,
-                 title=r["title"], source=r["source_path"], position=r["position"],
-                 similarity=round(1 - float(r["distance"]), 3)) for r in rows]
+    hits = []
+    for r in rows:
+        roles = r.get("allowed_roles") or []
+        depts = r.get("allowed_departments") or []
+        if isinstance(roles, str):
+            roles = json.loads(roles)
+        if isinstance(depts, str):
+            depts = json.loads(depts)
+        if not document_visible(user, roles, depts):
+            continue
+        hits.append(dict(
+            chunk_id=r["chunk_id"], text=r["content"], doc_type=r["doc_type"],
+            doc_date=str(r["doc_date"]) if r["doc_date"] else None,
+            title=r["title"], source=r["source_path"], position=r["position"],
+            similarity=round(1 - float(r["distance"]), 3)))
+        if len(hits) >= limit:
+            break
+    return hits
 
 
 def for_findings(sku: str, weeks: list[str], findings: list[dict], limit: int = 6) -> list[dict]:
