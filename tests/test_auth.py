@@ -11,7 +11,7 @@ from jwt.algorithms import RSAAlgorithm
 
 from aurelia import auth
 
-ISSUER = "http://localhost:8080/realms/aurelia"
+ISSUER = "http://localhost:8180/realms/aurelia"
 AUD = "aurelia-web"
 KID = "test-key"
 

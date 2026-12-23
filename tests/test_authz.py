@@ -21,7 +21,7 @@ from aurelia.agent import Agent
 from aurelia.auth import User
 from aurelia.tools import TOOLS
 
-ISSUER = "http://localhost:8080/realms/aurelia"
+ISSUER = "http://localhost:8180/realms/aurelia"
 AUD = "aurelia-web"
 KID = "test-key"
 

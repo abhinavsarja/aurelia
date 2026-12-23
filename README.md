@@ -31,7 +31,7 @@ Edit `.env` and set:
 OPENAI_API_KEY=sk-...
 # Optional — default matches docker-compose:
 # DATABASE_URL=postgresql+psycopg://aurelia:local@localhost:5432/aurelia
-KEYCLOAK_ISSUER=http://localhost:8080/realms/aurelia
+KEYCLOAK_ISSUER=http://localhost:8180/realms/aurelia
 OIDC_CLIENT_ID=aurelia-web
 OIDC_CLIENT_SECRET=dev-aurelia-web-secret
 SESSION_SECRET=change-me-to-a-long-random-string
@@ -163,7 +163,7 @@ The UI never stores tokens (`localStorage` / `sessionStorage` are unused). Login
 
 1. The dashboard calls `GET /api/auth/me`. With no session the frontend sends the browser to `GET /api/auth/login`.
 2. FastAPI (Authlib) generates a PKCE `code_verifier`, stores it in a short-lived server session, and redirects to Keycloak with `code_challenge` (S256), `state`, and `redirect_uri=http://localhost:5173/api/auth/callback`.
-3. The user signs in at Keycloak (`http://localhost:8080`).
+3. The user signs in at Keycloak (`http://localhost:8180`).
 4. Keycloak redirects back to the SPA origin with an authorization `code` (and `state`).
 5. Vite proxies `/api/auth/callback` to FastAPI.
 6. FastAPI checks `state`, then **exchanges the code on the back channel** with Keycloak’s token endpoint, sending the PKCE `code_verifier` and the client secret.
@@ -189,7 +189,7 @@ Password equals username.
 | `bags.buyer` | viewer | Bags |
 | `eyewear.buyer` | viewer | Eyewear |
 
-Keycloak admin console: http://localhost:8080 (`admin` / `admin`). Realm: `aurelia`. After changing `keycloak/realm-aurelia.json`, recreate the container (`docker compose up -d --force-recreate keycloak`).
+Keycloak admin console: http://localhost:8180 (`admin` / `admin`). Realm: `aurelia`. After changing `keycloak/realm-aurelia.json`, recreate the container (`docker compose up -d --force-recreate keycloak`). Port **8180** is used because macOS Apache often occupies 8080.
 
 ---
 

@@ -34,7 +34,7 @@ _oauth: OAuth | None = None
 
 
 def _issuer() -> str:
-    return os.getenv("KEYCLOAK_ISSUER", "http://localhost:8080/realms/aurelia").rstrip("/")
+    return os.getenv("KEYCLOAK_ISSUER", "http://localhost:8180/realms/aurelia").rstrip("/")
 
 
 def _client_id() -> str:
